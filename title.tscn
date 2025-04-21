@@ -1,0 +1,13 @@
+[gd_scene load_steps=2 format=3 uid="uid://bg7qqvrxsbtam"]
+
+[ext_resource type="Script" path="res://Title.cs" id="1_vsy1h"]
+
+[node name="Title" type="Node2D" node_paths=PackedStringArray("startButton")]
+script = ExtResource("1_vsy1h")
+startButton = NodePath("Button")
+
+[node name="Button" type="Button" parent="."]
+custom_minimum_size = Vector2(20, 20)
+offset_right = 8.0
+offset_bottom = 8.0
+text = "Start"
