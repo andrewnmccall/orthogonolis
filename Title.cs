@@ -20,4 +20,9 @@ public partial class Title : Node
 	{
 		GetTree().ChangeSceneToFile("res://main.tscn");
 	}
+
+	public void OnAboutButtonPressed()
+	{
+		GetTree().ChangeSceneToFile("res://main.tscn");
+	}
 }

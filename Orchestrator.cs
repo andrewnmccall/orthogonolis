@@ -8,9 +8,12 @@ public partial class Orchestrator : Node
 	private double animateMax = 0.5;
 	private double animateCurrent = 0;
 	private bool isAnimating = false;
-	private int rows = 5;
-	private int columns = 5;
+	private int maxSwapRange = 1;
+	private int rows = 7;
+	private int columns = 7;
+	private int maxColors = 4;
 	private int SIZE = 75;
+	private int score = 0;
 	private Piece[] pieces;
 	private Piece[] posPieceMap;
 	private Vector2[] positionDiffMap;
@@ -21,11 +24,14 @@ public partial class Orchestrator : Node
 	[Export]
 	private RichTextLabel status;
 	[Export]
+	private RichTextLabel log;
+	[Export]
 	private Node piecesNode;
 
 	// Called when the node enters the scene tree for the first time.
 	public override void _Ready()
 	{
+		SIZE = (int) (GetViewport().GetVisibleRect().Size.X / 7);
 		int row = 2;
 		int column = 2;
 		cursor = GD.Load<PackedScene>("./components/pieceCursor.tscn").Instantiate<Area2D>();
@@ -35,16 +41,18 @@ public partial class Orchestrator : Node
 		cursor.Position = newPosition;
 		cursor.ZIndex = 2000;
 		AddChild(cursor); // Add it as a child of this node.
-		status.Text = "Read Me!";
+		cursor.Hide();
+		log.Text = "Read Me!";
 		resetButton.Pressed += OnResetButtonPressed;
 		OnResetButtonPressed();
 	}
 
 	private void OnResetButtonPressed()
 	{
-		pieces = new Piece[5 * 5];
-		posPieceMap = new Piece[5 * 5];
-		positionDiffMap = new Vector2[5 * 5];
+		pieces = new Piece[rows * columns];
+		posPieceMap = new Piece[rows * columns];
+		positionDiffMap = new Vector2[rows * columns];
+		score = 0;
 		foreach (Node piece in piecesNode.GetChildren()) {
 			piecesNode.RemoveChild(piece);
 		};
@@ -59,7 +67,7 @@ public partial class Orchestrator : Node
 	{
 		Random rnd = new Random();
 		Color color = new Color(1.0F, 0.0F, 1.0F, 1.0F);
-		switch (rnd.Next(1,5)) {
+		switch (rnd.Next(1, maxColors + 1)) {
 			case 1:
 				color = new Color(1.0F, 0.0F, 0.0F, 1.0F);
 				break;
@@ -101,28 +109,28 @@ public partial class Orchestrator : Node
 		{
 			// Move right.
 		}
+		animateCurrent -= delta;
+		var ratio = Math.Min((float) animateCurrent / animateMax, 1);
+		for (int r = 0; r < rows; r++) {
+			for (int c = 0; c < columns; c++) {
+				var piece = posPieceMap[(int)(c * columns + r)];
+				var diff = positionDiffMap[(int)(c * columns + r)];
+				if (diff != null) {
+					var newPosition = piece.Position;
+					newPosition.Y = (r * SIZE)
+						- (float) (positionDiffMap[(int)(c * columns + r)].Y * ratio * SIZE);
+					newPosition.X = (c * SIZE)
+						- (float) (positionDiffMap[(int)(c * columns + r)].X * ratio * SIZE);
+					piece.Position = newPosition;
+				}
+			}
+		}	
 		if (isAnimating) {
-			if (animateCurrent > 0) {
-				animateCurrent -= delta;
-				var ratio = (float) animateCurrent / animateMax;
-				for (int r = 0; r < rows; r++) {
-					for (int c = 0; c < columns; c++) {
-						var piece = posPieceMap[(int)(c * columns + r)];
-						var diff = positionDiffMap[(int)(c * columns + r)];
-						if (diff != null) {
-							var newPosition = piece.Position;
-							newPosition.Y = (r * SIZE)
-								- (float) (positionDiffMap[(int)(c * columns + r)].Y * ratio * SIZE);
-							newPosition.X = (c * SIZE)
-								- (float) (positionDiffMap[(int)(c * columns + r)].X * ratio * SIZE);
-							piece.Position = newPosition;
-						}
-					}
-				}	
-			}	else {
+			if (!(animateCurrent > 0)) {
 				isAnimating = false;
 				animateCurrent = 0;
-				positionDiffMap = new Vector2[5 * 5];
+				positionDiffMap = new Vector2[rows * columns];
+				checkClears();
 			}
 		}
 		return;
@@ -140,46 +148,29 @@ public partial class Orchestrator : Node
 			piecesNode.AddChild(piece2); // Add it as a child of this node.
 		}
 	}
-	
-	private void OnPieceSelected(Piece piece)
+
+	private void checkClears()
 	{
-		GD.Print( "Run check");
-		var row = piece.Position.Y / SIZE;
-		var column = piece.Position.X / SIZE;
-		var newPosition = cursor.Position;
 		var min = 3;
-		GD.Print( "Run check {" + columns + " " + rows + "}");
-		newPosition.Y = row * SIZE;
-		newPosition.X = column * SIZE;
-		cursor.Position = newPosition;
-		if (selectedPiece == null) {
-			selectedPiece = piece;
-			status.Text = "Selected " + row + " " + column;
-		} else {
-			var tempPos = selectedPiece.Position;
-			var selRow = selectedPiece.Position.Y / SIZE;
-			var selColumn = selectedPiece.Position.X / SIZE;
-			selectedPiece.Position = piece.Position;
-			piece.Position = tempPos;
-			posPieceMap[(int)(column * columns + row)] = selectedPiece;
-			posPieceMap[(int)(selColumn * columns + selRow)] = piece;
-			
-			
-			selectedPiece = null;
-			status.Text = "Swapped {" + row + ", " + column + "}";
-		}
-		for (int r = 0; r < rows ; r++) {
-			for (int c = 0; c < columns; c++) {
-				for (int cnt = 1; cnt + c <= columns; cnt++) {
+		var removePieces = new Tuple<int, int>[rows * columns];
+		var removeCount = 0;
+		for (int r = 0; r < rows; r++)
+		{
+			for (int c = 0; c < columns; c++)
+			{
+				for (int cnt = 1; cnt + c <= columns; cnt++)
+				{
 					var end = (cnt + c) == columns;
 					var match = end || posPieceMap[(int)(c * columns + r)].isAMatch(posPieceMap[(int)((c + cnt) * columns + r)]);
-					GD.Print( "Match " + match + " {" + c + ", " + r + "} x {" + (c+cnt) + ", " + (r) + "} " + cnt + ". End " + end);
-					if (!match || end) {
-						if (cnt >= min) {
-							status.Text = "Set found {" + c + ", " + r + "} x {" + (c+cnt) + ", " + (r) + "}";
-							for (int i = 0; i < cnt; i++) {
-								piecesNode.RemoveChild(posPieceMap[(int)((c + i) * columns + r)]);
-								dropColumn(c + i, r);
+					GD.Print("Match " + match + " {" + c + ", " + r + "} x {" + (c + cnt) + ", " + (r) + "} " + cnt + ". End " + end);
+					if (!match || end)
+					{
+						if (cnt >= min)
+						{
+							log.Text = "Set found {" + c + ", " + r + "} x {" + (c + cnt) + ", " + (r) + "}";
+							for (int i = 0; i < cnt; i++)
+							{
+								removePieces[removeCount++] = new Tuple<int, int>(c + i, r);
 							}
 							animateCurrent = animateMax;
 							isAnimating = true;
@@ -187,16 +178,19 @@ public partial class Orchestrator : Node
 						break;
 					}
 				}
-				for (int cnt = 1; cnt + r <= rows; cnt++) {
+				for (int cnt = 1; cnt + r <= rows; cnt++)
+				{
 					var end = (cnt + r) == rows;
 					var match = end || posPieceMap[(int)(c * columns + r)].isAMatch(posPieceMap[(int)((c) * columns + r + cnt)]);
-					GD.Print( "Match " + match + " {" + c + ", " + r + "} x {" + (c) + ", " + (r+cnt) + "} " + cnt + ". End " + end);
-					if (!match || end) {
-						if (cnt  >= min) {
-							status.Text = "Set found {" + c + ", " + r + "} x {" + (c) + ", " + (r+cnt) + "}";
-							for (int i = 0; i < cnt; i++) {
-								piecesNode.RemoveChild(posPieceMap[(int)(c * columns + r + i)]);
-								dropColumn(c, r + i);
+					// GD.Print( "Match " + match + " {" + c + ", " + r + "} x {" + (c) + ", " + (r+cnt) + "} " + cnt + ". End " + end);
+					if (!match || end)
+					{
+						if (cnt >= min)
+						{
+							// log.Text = "Set found {" + c + ", " + r + "} x {" + (c) + ", " + (r+cnt) + "}";
+							for (int i = 0; i < cnt; i++)
+							{
+								removePieces[removeCount++] = new Tuple<int, int>(c, r + i);
 							}
 							animateCurrent = animateMax;
 							isAnimating = true;
@@ -206,6 +200,48 @@ public partial class Orchestrator : Node
 				}
 			}
 		}
+		for (int i = 0; i < removeCount; i++)
+		{
+			var pos = removePieces[i];
+			piecesNode.RemoveChild(posPieceMap[(int)(pos.Item1 * columns + pos.Item2)]);
+			dropColumn(pos.Item1, pos.Item2);
+		}
+	}
+	
+	private void OnPieceSelected(Piece piece)
+	{
+		GD.Print( "Run check");
+		var row = piece.Position.Y / SIZE;
+		var column = piece.Position.X / SIZE;
+		var newPosition = cursor.Position;
+		GD.Print( "Run check {" + columns + " " + rows + "}");
+		if (selectedPiece == null) {
+			newPosition.Y = row * SIZE;
+			newPosition.X = column * SIZE;
+			cursor.Position = newPosition;
+			selectedPiece = piece;
+			log.Text = "Selected " + row + " " + column;
+			cursor.Show();
+		} else {
+			var tempPos = selectedPiece.Position;
+			var selRow = selectedPiece.Position.Y / SIZE;
+			var selColumn = selectedPiece.Position.X / SIZE;
+			var swapRange = Math.Abs((piece.Position.X - selectedPiece.Position.X) / SIZE)
+				+ Math.Abs((piece.Position.Y - selectedPiece.Position.Y) / SIZE);
+			if (swapRange > maxSwapRange) {
+				selectedPiece = null;
+				log.Text = "Swap range too large " + swapRange;
+				return;
+			}
+			selectedPiece.Position = piece.Position;
+			piece.Position = tempPos;
+			posPieceMap[(int)(column * columns + row)] = selectedPiece;
+			posPieceMap[(int)(selColumn * columns + selRow)] = piece;
+			selectedPiece = null;
+			cursor.Hide();
+			log.Text = "Swapped {" + row + ", " + column + "}";
+		}
+		checkClears();
 	}
 
 	private void dropColumn(int column, int clearRow)
@@ -224,6 +260,8 @@ public partial class Orchestrator : Node
 			? positionDiffMap[(int)(column * columns)]
 			: new Vector2(0, 0);
 		positionDiffMap[(int)(column * columns)].Y += 1;
+		score++;
+		status.Text = "Score: " + score;
 	}
 	
 	//public override void _Input(InputEvent @event)
